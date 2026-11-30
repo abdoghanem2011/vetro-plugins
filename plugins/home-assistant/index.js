@@ -11,6 +11,9 @@ var fs = require('fs');
 var path = require('path');
 var ha = require('./ha.js');
 
+// The picker lists every supported entity HA has (a big house easily has more than 800 lights and switches); this only stops a runaway answer.
+var MAX_LISTED = 5000;
+
 module.exports = function (ctx) {
     var READ_MS = 2500;            // card(): the host gives up after 3 s
     var ACTION_MS = 8500;          // cardSelect(): the host gives up after 10 s, in all (one read at most, then the service call)
@@ -215,18 +218,19 @@ module.exports = function (ctx) {
     function listEntities(res) {
         if (!configured()) return json(res, { error: 'Save the address and the access token first' }, 400);
         client.request('GET', '/api/states', null, 9000, 12 * 1024 * 1024).then(function (r) {
-            var out = [], list = Array.isArray(r.json) ? r.json : [];
-            for (var i = 0; i < list.length && out.length < 800; i++) {
+            var out = [], list = Array.isArray(r.json) ? r.json : [], truncated = false;
+            for (var i = 0; i < list.length; i++) {
                 var s = list[i], id = s && s.entity_id;
                 if (typeof id !== 'string') continue;
                 var m = /^([a-z_]+)\./.exec(id), def = m && Object.prototype.hasOwnProperty.call(ha.DOMAINS, m[1]) ? ha.DOMAINS[m[1]] : null;
                 if (!def) continue;
+                if (out.length >= MAX_LISTED) { truncated = true; break; }
                 var name = ha.plain(s.attributes && s.attributes.friendly_name, ha.NAME_MAX) || id.slice(0, ha.NAME_MAX);
                 out.push({ id: id.slice(0, 80), name: name, state: ha.plain(s.state, 24), kind: def.kind, usable: !!ha.entityDomain(id) });
             }
             out.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0; });
             lastError = null;
-            json(res, { entities: out });
+            json(res, { entities: out, truncated: truncated });
         }).then(null, function (err) {
             lastError = ha.reasonOf(err);
             if (!res.headersSent) json(res, { error: lastError }, 502);
