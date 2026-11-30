@@ -89,7 +89,7 @@ function loadEntities() {
   say('pickMsg', 'Reading Home Assistant…');
   return fetch('entities').then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); }).then(function (x) {
     if (!x.ok) { all = []; renderPick(); say('pickMsg', x.d.error || 'Home Assistant did not answer', 'bad'); say('connMsg', x.d.error || 'Home Assistant did not answer', 'bad'); return false; }
-    all = x.d.entities; renderPick(); say('connMsg', 'Connected. ' + all.length + ' entities can go on the card.', 'good'); return true;
+    all = x.d.entities; renderPick(); say('connMsg', 'Connected. ' + all.length + ' entities can go on the card.' + (x.d.truncated ? ' The list is cut here: some are missing.' : ''), x.d.truncated ? 'bad' : 'good'); return true;
   }).catch(function () { say('pickMsg', 'The TV did not answer', 'bad'); });
 }
 $('search').oninput = renderPick;
