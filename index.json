@@ -44,13 +44,13 @@
     {
       "id": "home-assistant",
       "name": "Home Assistant",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": "andrearicci93",
       "description": "A Home Assistant card in Vetro's Control center for lights, switches, scenes and scripts. Talks only to the Home Assistant address you set (REST API).",
       "permissions": [],
-      "url": "dist/home-assistant-0.1.0.vplugin",
-      "sha256": "b6cc8eae731a3d2df052ec6c567986f98736e547962125de3a088111fb6fc3d0",
-      "size": 38242,
+      "url": "dist/home-assistant-0.1.1.vplugin",
+      "sha256": "0adb4e742b09d1e52de8c8a29a4f0fa47980bca0bab172a84710881f7ac5f08c",
+      "size": 38602,
       "controlCenter": {
         "label": "Home Assistant"
       }
@@ -185,15 +185,15 @@
     {
       "id": "youtube",
       "name": "Ad-free YouTube",
-      "version": "0.4.2",
+      "version": "0.4.3",
       "author": "andrearicci93",
       "description": "Samsung's own YouTube with ads blocked, Shorts hidden and sponsors skipped (TizenTube). Local proxy; fetches one pinned script from cdn.jsdelivr.net.",
       "permissions": [
         "exec"
       ],
-      "url": "dist/youtube-0.4.2.vplugin",
-      "sha256": "8fedd4d490cd5b5517e22b835d97f58d8027d4c0512eb4aa3c8e97ed59ea58a0",
-      "size": 95441,
+      "url": "dist/youtube-0.4.3.vplugin",
+      "sha256": "00ad9b1618693d7e1e673681204abda484ef9c32e9e67abd3cffdcd272aba67a",
+      "size": 118630,
       "intercepts": [
         {
           "appId": "com.samsung.tv.cobalt-yt",

@@ -272,6 +272,17 @@ T('the picker lists the supported entities from HA, marks those the card cannot 
     s.stop(); f.close();
 });
 
+T('the picker is not cut at 800 entities (a button after the 800th must still be listed)', async () => {
+    const f = fakeHa(), port = await f.listen();
+    for (let i = 0; i < 900; i++) f.add('light.l' + i, 'off', 'Lamp ' + i);
+    f.add('button.front_gate_unlock', 'unknown', 'Front gate unlock');
+    const s = shard({ url: '127.0.0.1:' + port, token: 'T' });
+    const r = await call(s, 'GET', 'entities');
+    assert.equal(r.code, 200); assert.equal(r.body.entities.length, 901); assert.equal(r.body.truncated, false);
+    assert.ok(r.body.entities.some(e => e.id === 'button.front_gate_unlock' && e.kind === 'run' && e.usable));
+    s.stop(); f.close();
+});
+
 T('the page is HTML and builds its rows with textContent, not innerHTML from Home Assistant names', async () => {
     const r = await call(shard(), 'GET', 'ui');
     assert.equal(r.code, 200); assert.match(r.headers['content-type'], /text\/html/); assert.match(r.text, /color-scheme/);
