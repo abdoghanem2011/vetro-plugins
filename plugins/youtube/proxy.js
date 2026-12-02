@@ -27,7 +27,6 @@ var CONNECT_MS = 20 * 1000;            // time allowed to reach a host
 var KEEP_ALIVE_MS = 65 * 1000;         // above Cobalt's keep-alive reuse window for InnerTube POSTs
 var HEADERS_MS = 70 * 1000;
 var MAX_HEADER_BYTES = 65536;
-var PRELUDE_BUF = Buffer.from && Buffer.from !== Uint8Array.from ? Buffer.from(inject.PRELUDE_BODY, 'utf8') : new Buffer(inject.PRELUDE_BODY, 'utf8');
 
 function decompressBody(buf, encoding) {
     var enc = String(encoding || '').trim().toLowerCase();
@@ -148,13 +147,6 @@ function createProxy(opts) {
 
         var host = String(req.headers.host || '').replace(/:\d+$/, '').toLowerCase();
         if (!inject.MITM_HOSTS[host]) { res.writeHead(421, { 'content-length': 0 }); res.end(); return; }
-        if (req.url.split('?')[0] === inject.PRELUDE_PATH) {
-            var ps = opts.script();
-            if (req.method !== 'GET' || !ps) { res.writeHead(404, { 'content-length': 0 }); res.end(); return; }
-            res.writeHead(200, { 'content-type': 'application/javascript; charset=utf-8', 'content-length': PRELUDE_BUF.length, 'cache-control': 'no-store' });
-            res.end(PRELUDE_BUF);
-            return;
-        }
         if (req.url.split('?')[0] === inject.SCRIPT_PATH) {
             var s = opts.script();
             if (req.method !== 'GET' || !s) { res.writeHead(404, { 'content-length': 0 }); res.end(); return; }
@@ -220,7 +212,7 @@ function createProxy(opts) {
                         res.end(raw);
                         return;
                     }
-                    var page = inject.rewritePage(dec.buf.toString('utf8'), inject.scriptTag(s2.version), inject.preludeTag(s2.version));
+                    var page = inject.rewritePage(dec.buf.toString('utf8'), inject.scriptTag(s2.version));
                     var out = Buffer.from && Buffer.from !== Uint8Array.from ? Buffer.from(page.html, 'utf8') : new Buffer(page.html, 'utf8');
                     res.writeHead(200, inject.pageHeaders(r.headers, out.length));
                     res.end(out);

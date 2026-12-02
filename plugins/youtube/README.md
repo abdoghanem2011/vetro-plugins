@@ -42,7 +42,7 @@ app_launcher -s com.samsung.tv.cobalt-yt -u 5001 USERDATA ' --base_url=https://w
 - **The first four flags** are the ones Samsung's own YouTube tile passes. The proxy list ends in `direct://`: if the proxy is
   down, the app connects directly (unpatched) instead of failing.
 - **The proxy** runs inside Vetro (where: see *Where the proxy listens*). Every host is a plain tunnel except `www.youtube.com`, whose start page
-  gets `/vetro-youtube/prelude.js` (to sanitize `fetch`/`XHR`/`JSON.parse` ad payloads on Tizen 9) and `/vetro-youtube/userscript.js`. If the certificate or the script is missing, the proxy only tunnels: YouTube then runs unpatched
+  gets one `<script>` tag. If the certificate or the script is missing, the proxy only tunnels: YouTube then runs unpatched
   instead of breaking.
 - **The app's own requests to the TV.** While it runs, the app sends plain requests to `http://localhost:8080` (the TV's web
   server), for example to tell the TV which cast session it is. Through the proxy these would fail, and the phone would then

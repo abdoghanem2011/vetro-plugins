@@ -527,11 +527,14 @@ test('Tizen 9 cobalt_launcher: watch.classify, launchScript yt_up(), and checkSc
  const posix=s=>s.split(path.sep).join('/');
  const procBase=path.join(tmp,'cases'),binDir=path.join(tmp,'bin');
  fs.mkdirSync(procBase,{recursive:true});fs.mkdirSync(binDir,{recursive:true});
+ const nowUnix=Math.floor(Date.now()/1000);
+ fs.writeFileSync(path.join(binDir,'stat'),'#!/bin/sh\nif [ "$1" = "-c" ] && [ "$2" = "%Y" ] && [ -e "$3" ]; then echo '+nowUnix+'; exit 0; fi\nexit 1\n');
+ fs.chmodSync(path.join(binDir,'stat'),0o755);
  const env=shEnv();
  const runEnv=Object.assign({},env,{PATH:binDir+path.delimiter+env.PATH});
 
- const futurePageUnix=Math.floor(Date.now()/1000)+60;
- const pastPageUnix=Math.floor(Date.now()/1000)-3600;
+ const futurePageUnix=nowUnix+60;
+ const pastPageUnix=nowUnix-3600;
  const launchDefault=setup.launchScript('192.168.1.10',8101);
  const launchWithPage=setup.launchScript('192.168.1.10',8101,{lastPageUnix:futurePageUnix});
  const launchStalePage=setup.launchScript('192.168.1.10',8101,{lastPageUnix:pastPageUnix});
@@ -784,166 +787,8 @@ test('openYoutube(): coalesces concurrent launches, restarts Cobalt when 0 /tv p
  assert.match(badResp,/^HTTP\/1\.1 502 Bad Gateway\r\n/);
 });
 
-test('inject: preludeTag, <head> injection, fallback without <head>, and strict ES5 PRELUDE_BODY',()=>{
- assert.equal(inject.PRELUDE_PATH,'/vetro-youtube/prelude.js');
- const pTag=inject.preludeTag('1.15.2');
- const sTag=inject.scriptTag('1.15.2');
- assert.equal(pTag,'<script src="/vetro-youtube/prelude.js?v=1.15.2"></script>');
-
- // Valid ES5 in PRELUDE_BODY.
- assert.equal(typeof inject.PRELUDE_BODY,'string');
- assert.doesNotThrow(()=>acorn.parse(inject.PRELUDE_BODY,{ecmaVersion:5}));
- assert.doesNotMatch(inject.PRELUDE_BODY,/\beval\s*\(|\bnew\s+Function\b/);
-
- // Injects prelude immediately after <head> (or <head ...>), ignoring <header>, keeping userscript before </body>.
- const h1=inject.rewritePage('<html><head><script>early();</script></head><body>hi</body></html>',sTag,pTag);
- assert.equal(h1.injected,true);
- assert.equal(h1.html,'<html><head>'+pTag+'<script>early();</script></head><body>hi'+sTag+'</body></html>');
-
- const h2=inject.rewritePage('<html><HEAD lang="en"><meta http-equiv="Content-Security-Policy" content="x"></HEAD><body>hi</body></html>',sTag,pTag);
- assert.equal(h2.html,'<html><HEAD lang="en">'+pTag+'</HEAD><body>hi'+sTag+'</body></html>');
-
- // <header> must not match <head>; without <head>, preludeTag falls back right before sTag.
- const h3=inject.rewritePage('<html><header>nav</header><body>hi</body></html>',sTag,pTag);
- assert.equal(h3.injected,true);
- assert.equal(h3.html,'<html><header>nav</header><body>hi'+pTag+sTag+'</body></html>');
-
- const h4=inject.rewritePage('<p>plain</p>',sTag,pTag);
- assert.equal(h4.injected,false);
- assert.equal(h4.html,'<p>plain</p>'+pTag+sTag);
-});
-
-test('PRELUDE_BODY: Response.prototype.json, fetch fallback, XHR json, composable JSON.parse hook, and ad sanitization',async()=>{
- function makeSandbox(opts){
-  opts=opts||{};
-  const storage=new Map(opts.storage||[]);
-  function FakeResponse(bodyText){this._body=bodyText;}
-  FakeResponse.prototype.text=function(){return Promise.resolve(this._body);};
-  FakeResponse.prototype.json=function(){return Promise.resolve({bypassedNative:true});};
-  if(opts.lockResponseJson){
-   Object.defineProperty(FakeResponse.prototype,'json',{value:FakeResponse.prototype.json,writable:false,configurable:false});
-  }
-  function FakeXHR(){this._rt='';this.readyState=4;this._raw='';}
-  let rtStore=new WeakMap(),rawStore=new WeakMap();
-  Object.defineProperty(FakeXHR.prototype,'responseType',{
-   configurable:true,enumerable:true,
-   get(){return rtStore.get(this)||'';},
-   set(v){rtStore.set(this,v);}
-  });
-  Object.defineProperty(FakeXHR.prototype,'response',{
-   configurable:true,enumerable:true,
-   get(){
-    if((rtStore.get(this)||'')==='json')return {bypassedNativeXhr:true};
-    return rawStore.get(this)||'';
-   }
-  });
-  FakeXHR.prototype.open=function(){};
-  FakeXHR.prototype.send=function(body){rawStore.set(this,body);};
-
-  const sandbox={
-   JSON:{parse:JSON.parse,stringify:JSON.stringify},
-   localStorage:{getItem:k=>storage.has(k)?storage.get(k):null},
-   Response:FakeResponse,
-   XMLHttpRequest:FakeXHR,
-   fetch:()=>Promise.resolve(new FakeResponse(opts.fetchBody||'{"ok":true}')),
-   Object,Array,Promise,Error,TypeError,SyntaxError,String
-  };
-  sandbox.window=sandbox;
-  vm.createContext(sandbox);
-  vm.runInContext(inject.PRELUDE_BODY,sandbox);
-  return sandbox;
- }
-
- // 1. Response.prototype.json routes through JSON.parse, strips XSSI prefix, and removes player & feed ads.
- const s1=makeSandbox();
- const adPayload={
-  adPlacements:[{a:1}],adSlots:[{b:2}],playerAds:[{c:3}],adBreakHeartbeatParams:{d:4},
-  playerResponse:{adPlacements:[{x:1}],adSlots:[{y:2}],playerAds:true,adBreakHeartbeatParams:{z:3},videoDetails:{id:'v1'}},
-  contents:{
-   sectionListRenderer:{contents:[{adSlotRenderer:{id:'a1'}},{promotedSparklesWebRenderer:{id:'p1'}},{shelfRenderer:{content:{horizontalListRenderer:{items:[{adSlotRenderer:{id:'a2'}},{gridVideoRenderer:{id:'ok1'}}]},gridRenderer:{items:[{command:{reelWatchEndpoint:{adClientParams:{isAd:true}}}},{gridVideoRenderer:{id:'ok2'}}]}}}}]},
-   gridRenderer:{items:[{adSlotRenderer:{id:'g1'}},{gridVideoRenderer:{id:'ok3'}}]}
-  },
-  continuationContents:{
-   sectionListContinuation:{contents:[{adSlotRenderer:{id:'sc1'}},{itemSectionRenderer:{id:'ok4'}}]},
-   horizontalListContinuation:{items:[{promotedSparklesWebRenderer:{id:'hc1'}},{gridVideoRenderer:{id:'ok5'}}]},
-   gridContinuation:{items:[{command:{reelWatchEndpoint:{adClientParams:{isAd:true}}}},{gridVideoRenderer:{id:'ok6'}}]}
-  },
-  onResponseReceivedActions:[
-   {reloadContinuationItemsCommand:{continuationItems:[{adSlotRenderer:{id:'r1'}},{videoRenderer:{id:'ok7'}}]}},
-   {appendContinuationItemsAction:{continuationItems:[{promotedSparklesWebRenderer:{id:'ap1'}},{videoRenderer:{id:'ok8'}}]}}
-  ],
-  onResponseReceivedEndpoints:[{appendContinuationItemsAction:{continuationItems:[{adSlotRenderer:{id:'e1'}},{videoRenderer:{id:'ok9'}}]}}],
-  onResponseReceivedCommands:[{reloadContinuationItemsCommand:{continuationItems:[{adSlotRenderer:{id:'c1'}},{videoRenderer:{id:'ok10'}}]}}],
-  entries:[{command:{reelWatchEndpoint:{adClientParams:{isAd:true}}}},{command:{reelWatchEndpoint:{videoId:'reel1'}}}]
- };
- const plain=v=>JSON.parse(JSON.stringify(v));
- const parsed1=plain(await new s1.Response(")]}'\n"+JSON.stringify(adPayload)).json());
- assert.deepEqual(parsed1.adPlacements,[]);
- assert.deepEqual(parsed1.adSlots,[]);
- assert.equal(parsed1.playerAds,false);
- assert.equal('adBreakHeartbeatParams' in parsed1,false);
- assert.deepEqual(parsed1.playerResponse.adPlacements,[]);
- assert.deepEqual(parsed1.playerResponse.adSlots,[]);
- assert.equal(parsed1.playerResponse.playerAds,false);
- assert.equal('adBreakHeartbeatParams' in parsed1.playerResponse,false);
- assert.equal(parsed1.playerResponse.videoDetails.id,'v1');
- assert.equal(parsed1.contents.sectionListRenderer.contents.length,1);
- assert.deepEqual(parsed1.contents.sectionListRenderer.contents[0].shelfRenderer.content.horizontalListRenderer.items,[{gridVideoRenderer:{id:'ok1'}}]);
- assert.deepEqual(parsed1.contents.sectionListRenderer.contents[0].shelfRenderer.content.gridRenderer.items,[{gridVideoRenderer:{id:'ok2'}}]);
- assert.deepEqual(parsed1.contents.gridRenderer.items,[{gridVideoRenderer:{id:'ok3'}}]);
- assert.deepEqual(parsed1.continuationContents.sectionListContinuation.contents,[{itemSectionRenderer:{id:'ok4'}}]);
- assert.deepEqual(parsed1.continuationContents.horizontalListContinuation.items,[{gridVideoRenderer:{id:'ok5'}}]);
- assert.deepEqual(parsed1.continuationContents.gridContinuation.items,[{gridVideoRenderer:{id:'ok6'}}]);
- assert.deepEqual(parsed1.onResponseReceivedActions[0].reloadContinuationItemsCommand.continuationItems,[{videoRenderer:{id:'ok7'}}]);
- assert.deepEqual(parsed1.onResponseReceivedActions[1].appendContinuationItemsAction.continuationItems,[{videoRenderer:{id:'ok8'}}]);
- assert.deepEqual(parsed1.onResponseReceivedEndpoints[0].appendContinuationItemsAction.continuationItems,[{videoRenderer:{id:'ok9'}}]);
- assert.deepEqual(parsed1.onResponseReceivedCommands[0].reloadContinuationItemsCommand.continuationItems,[{videoRenderer:{id:'ok10'}}]);
- assert.equal(parsed1.entries.length,1);
- assert.equal(parsed1.entries[0].command.reelWatchEndpoint.videoId,'reel1');
-
- // Array of responses (including nested e.playerResponse).
- const arrRes=plain(s1.JSON.parse(JSON.stringify([{adPlacements:[1],adBreakHeartbeatParams:{},playerResponse:{adSlots:[2],playerAds:true,adBreakHeartbeatParams:{}}}])));
- assert.deepEqual(arrRes[0].adPlacements,[]);
- assert.equal('adBreakHeartbeatParams' in arrRes[0],false);
- assert.deepEqual(arrRes[0].playerResponse.adSlots,[]);
- assert.equal(arrRes[0].playerResponse.playerAds,false);
- assert.equal('adBreakHeartbeatParams' in arrRes[0].playerResponse,false);
-
- // 2. Composable JSON.parse hook after TizenTube hooks JSON.parse + re-entrancy & SyntaxError safety.
- vm.runInContext('var origTT = JSON.parse; JSON.parse = function(t, r) { var cfg = origTT(localStorage.getItem("ytaf-configuration") || "{}"); var o = origTT(t, r); if (o && typeof o === "object") o.ttProcessed = true; return o; };',s1);
- const parsedAfterTT=plain(await new s1.Response(JSON.stringify({adPlacements:[9],contents:{sectionListContinuation:{contents:[{adSlotRenderer:{}},{ok:1}]}}})).json());
- assert.equal(parsedAfterTT.ttProcessed,true);
- assert.deepEqual(parsedAfterTT.adPlacements,[]);
- assert.deepEqual(parsedAfterTT.contents.sectionListContinuation.contents,[{ok:1}]);
- assert.throws(()=>s1.JSON.parse('{bad'),{name:'SyntaxError'});
- assert.deepEqual(plain(s1.JSON.parse('{"adPlacements":[1]}')).adPlacements,[]);
-
- // 3. Respects enableAdBlock === false in ytaf-configuration.
- const sOff=makeSandbox({storage:[['ytaf-configuration',JSON.stringify({enableAdBlock:false})]]});
- const offRes=plain(sOff.JSON.parse(JSON.stringify({adPlacements:[123],playerAds:true})));
- assert.deepEqual(offRes.adPlacements,[123]);
- assert.equal(offRes.playerAds,true);
-
- // 4. Fallback wraps window.fetch when Response.prototype.json is non-writable & non-configurable.
- const sLocked=makeSandbox({lockResponseJson:true,fetchBody:")]}'\n"+JSON.stringify({adPlacements:[1],playerAds:true})});
- const lockedResp=await sLocked.fetch('/youtubei/v1/player');
- const lockedJson=plain(await lockedResp.json());
- assert.deepEqual(lockedJson.adPlacements,[]);
- assert.equal(lockedJson.playerAds,false);
-
- // 5. XHR responseType='json' routes through window.JSON.parse.
- const xhr=new s1.XMLHttpRequest();
- xhr.open('POST','/youtubei/v1/browse');
- xhr.responseType='json';
- assert.equal(xhr.responseType,'json');
- xhr.send(")]}'\n"+JSON.stringify({adSlots:[1],entries:[{adSlotRenderer:{}},{id:'keep'}]}));
- const xhrResp=plain(xhr.response);
- assert.deepEqual(xhrResp.adSlots,[]);
- assert.deepEqual(xhrResp.entries,[{id:'keep'}]);
-});
-
-test('proxy: serves /vetro-youtube/prelude.js, injects preludeTag in /tv, sets requestTimeout=0, and suppresses idle ERR_HTTP_REQUEST_TIMEOUT logs',async t=>{
- const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'yt-prelude-proxy-'));
+test('proxy: injects scriptTag in /tv, sets requestTimeout=0, and suppresses idle ERR_HTTP_REQUEST_TIMEOUT logs',async t=>{
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'yt-tv-proxy-'));
  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
  const {ca,leaf}=makeCerts(tmp);
  const HTML='<html><head lang="en"><script>boot();</script></head><BODY>TV</BODY></html>';
@@ -987,14 +832,8 @@ test('proxy: serves /vetro-youtube/prelude.js, injects preludeTag in /tv, sets r
  };
 
  const tvReply=await reqViaProxy('GET /tv HTTP/1.1\r\nHost: www.youtube.com\r\nConnection: close\r\n\r\n');
- assert.ok(tvReply.includes('<head lang="en"><script src="/vetro-youtube/prelude.js?v=1.15.2"></script><script>boot();</script></head>'));
+ assert.ok(tvReply.includes('<head lang="en"><script>boot();</script></head>'));
  assert.ok(tvReply.includes('<script src="/vetro-youtube/userscript.js?v=1.15.2"></script></BODY>'));
-
- const preludeReply=await reqViaProxy('GET /vetro-youtube/prelude.js?v=1.15.2 HTTP/1.1\r\nHost: www.youtube.com\r\nConnection: close\r\n\r\n');
- assert.match(preludeReply,/^HTTP\/1\.1 200 OK/);
- assert.match(preludeReply,/content-type: application\/javascript; charset=utf-8/i);
- assert.match(preludeReply,/cache-control: no-store/i);
- assert.ok(preludeReply.endsWith('\r\n\r\n'+inject.PRELUDE_BODY));
 
  // 404 when opts.script() is null (direct HTTP on internal server not reachable without script, check via CONNECT when script becomes null after TLS setup or test helper).
  // Check requestTimeout=0 and clientError suppression via a raw TLS socket that sends nothing or emits clientError on httpServer.
